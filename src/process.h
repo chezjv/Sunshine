@@ -81,6 +81,7 @@ namespace proc {
     bool auto_detach;  ///< Whether the process should detach automatically.
     bool wait_all;  ///< Whether Sunshine waits for all child processes.
     std::chrono::seconds exit_timeout;  ///< Exit timeout.
+    std::string display_output;  ///< Display captured for this application (device id or friendly name), empty for the global one.
   };
 
   /**

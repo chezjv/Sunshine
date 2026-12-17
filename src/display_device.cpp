@@ -53,6 +53,14 @@ namespace display_device {
     } DD_DATA;
 
     /**
+     * @brief Display requested by the running application.
+     */
+    struct {
+      std::mutex mutex {};
+      std::string selector {};
+    } APP_OUTPUT;
+
+    /**
      * @brief Helper class for capturing audio context when the API demands it.
      *
      * The capture is needed to be done in case some of the displays are going
@@ -839,6 +847,33 @@ namespace display_device {
 #endif
 
     return mapped_name;
+  }
+
+  void set_app_output(const std::string &selector) {
+    std::lock_guard lock {APP_OUTPUT.mutex};
+    APP_OUTPUT.selector = selector;
+  }
+
+  std::string capture_output_name(const std::string &output_name) {
+    std::string selector;
+    {
+      std::lock_guard lock {APP_OUTPUT.mutex};
+      selector = APP_OUTPUT.selector;
+    }
+
+    if (!selector.empty()) {
+      for (const auto &device : enumerate_devices()) {
+        // Inactive displays are enumerated too, but have no display name
+        if (!device.m_display_name.empty() && (device.m_device_id == selector || device.m_friendly_name == selector)) {
+          BOOST_LOG(info) << "Application display [" << selector << "] is [" << device.m_display_name << ']';
+          return device.m_display_name;
+        }
+      }
+
+      BOOST_LOG(warning) << "Application display [" << selector << "] is not available, using the default display";
+    }
+
+    return map_output_name(output_name);
   }
 
   void configure_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session) {

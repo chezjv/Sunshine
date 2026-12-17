@@ -54,6 +54,27 @@ namespace display_device {
   [[nodiscard]] std::string map_output_name(const std::string &output_name);
 
   /**
+   * @brief Select the display to capture for the application being launched.
+   * @param selector Device id or friendly name of the display, empty to use the global configuration.
+   *
+   * @examples
+   * set_app_output("SONY TV");
+   * @examples_end
+   */
+  void set_app_output(const std::string &selector);
+
+  /**
+   * @brief Get the display to capture, taking the running application into account.
+   * @param output_name The user-configurable output name, used when the display of the application is missing or inactive.
+   * @returns Mapped display name or empty string if the default display should be used.
+   *
+   * @examples
+   * const auto name { capture_output_name(config::video.output_name) };
+   * @examples_end
+   */
+  [[nodiscard]] std::string capture_output_name(const std::string &output_name);
+
+  /**
    * @brief Ask the platform to wake displays before detection or capture.
    * @param display_name Platform capture selector.
    * @param timeout Maximum time to wait for platform-specific wake detection.
