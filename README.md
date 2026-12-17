@@ -9,6 +9,8 @@ Cette branche `automatisation` ne contient que l'outillage :
 - `patches/0001-*.patch` : la modification elle-même (candidate à une proposition au projet Sunshine) ;
 - `patches/0002-*.patch` : le workflow de compilation du fork (`build-adaptatif.yml`), qui réutilise la recette
   Windows officielle `ci-windows.yml` de la version compilée ;
+- `patches/0003-*.patch` : écran diffusé par application, clé `display-output` d'`apps.json` (identifiant ou nom de l'écran,
+  par exemple `"display-output": "SONY TV"`) ; écran absent ou inactif = `output_name`, donc l'écran principal ;
 - `.github/workflows/build-adaptatif.yml` : copie du même workflow, présente ici pour que GitHub le liste.
 
 Les branches `adaptatif-<tag>` (= version officielle + patches) sont créées et poussées depuis un PC avec

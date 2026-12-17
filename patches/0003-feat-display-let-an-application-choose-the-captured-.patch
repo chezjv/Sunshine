@@ -1,0 +1,164 @@
+From 782b9cdc73b2ebd930b8af80d01cad054a73a65d Mon Sep 17 00:00:00 2001
+From: chezjv <chezjv@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 22:14:41 +0100
+Subject: [PATCH] feat(display): let an application choose the captured display
+
+Adds an optional "display-output" key to apps.json (device id or friendly
+name). When that display is missing or inactive, the global output_name is
+used, so streaming keeps working with the display unplugged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/display_device.cpp | 35 +++++++++++++++++++++++++++++++++++
+ src/display_device.h   | 21 +++++++++++++++++++++
+ src/process.cpp        |  8 ++++++++
+ src/process.h          |  1 +
+ src/video.cpp          |  2 +-
+ 5 files changed, 66 insertions(+), 1 deletion(-)
+
+diff --git a/src/display_device.cpp b/src/display_device.cpp
+index bcc81bdb..e2c98d6b 100644
+--- a/src/display_device.cpp
++++ b/src/display_device.cpp
+@@ -52,6 +52,14 @@ namespace display_device {
+       std::unique_ptr<RetryScheduler<SettingsManagerInterface>> sm_instance {nullptr};
+     } DD_DATA;
+ 
++    /**
++     * @brief Display requested by the running application.
++     */
++    struct {
++      std::mutex mutex {};
++      std::string selector {};
++    } APP_OUTPUT;
++
+     /**
+      * @brief Helper class for capturing audio context when the API demands it.
+      *
+@@ -841,6 +849,33 @@ namespace display_device {
+     return mapped_name;
+   }
+ 
++  void set_app_output(const std::string &selector) {
++    std::lock_guard lock {APP_OUTPUT.mutex};
++    APP_OUTPUT.selector = selector;
++  }
++
++  std::string capture_output_name(const std::string &output_name) {
++    std::string selector;
++    {
++      std::lock_guard lock {APP_OUTPUT.mutex};
++      selector = APP_OUTPUT.selector;
++    }
++
++    if (!selector.empty()) {
++      for (const auto &device : enumerate_devices()) {
++        // Inactive displays are enumerated too, but have no display name
++        if (!device.m_display_name.empty() && (device.m_device_id == selector || device.m_friendly_name == selector)) {
++          BOOST_LOG(info) << "Application display [" << selector << "] is [" << device.m_display_name << ']';
++          return device.m_display_name;
++        }
++      }
++
++      BOOST_LOG(warning) << "Application display [" << selector << "] is not available, using the default display";
++    }
++
++    return map_output_name(output_name);
++  }
++
+   void configure_display(const config::video_t &video_config, const rtsp_stream::launch_session_t &session) {
+     const auto result {parse_configuration(video_config, session)};
+     if (const auto *parsed_config {std::get_if<SingleDisplayConfiguration>(&result)}; parsed_config) {
+diff --git a/src/display_device.h b/src/display_device.h
+index f2020e66..10331374 100644
+--- a/src/display_device.h
++++ b/src/display_device.h
+@@ -53,6 +53,27 @@ namespace display_device {
+    */
+   [[nodiscard]] std::string map_output_name(const std::string &output_name);
+ 
++  /**
++   * @brief Select the display to capture for the application being launched.
++   * @param selector Device id or friendly name of the display, empty to use the global configuration.
++   *
++   * @examples
++   * set_app_output("SONY TV");
++   * @examples_end
++   */
++  void set_app_output(const std::string &selector);
++
++  /**
++   * @brief Get the display to capture, taking the running application into account.
++   * @param output_name The user-configurable output name, used when the display of the application is missing or inactive.
++   * @returns Mapped display name or empty string if the default display should be used.
++   *
++   * @examples
++   * const auto name { capture_output_name(config::video.output_name) };
++   * @examples_end
++   */
++  [[nodiscard]] std::string capture_output_name(const std::string &output_name);
++
+   /**
+    * @brief Ask the platform to wake displays before detection or capture.
+    * @param display_name Platform capture selector.
+diff --git a/src/process.cpp b/src/process.cpp
+index 8a35cca6..c438ae01 100644
+--- a/src/process.cpp
++++ b/src/process.cpp
+@@ -167,6 +167,9 @@ namespace proc {
+     _app_prep_begin = std::begin(_app.prep_cmds);
+     _app_prep_it = _app_prep_begin;
+ 
++    // Always set, so that an app without its own display goes back to the global one
++    display_device::set_app_output(_app.display_output);
++
+     // Add Stream-specific environment variables
+     _env["SUNSHINE_APP_ID"] = std::to_string(_app_id);
+     _env["SUNSHINE_APP_NAME"] = _app.name;
+@@ -697,6 +700,7 @@ namespace proc {
+         auto auto_detach = app_node.get_optional<bool>("auto-detach"s);
+         auto wait_all = app_node.get_optional<bool>("wait-all"s);
+         auto exit_timeout = app_node.get_optional<int>("exit-timeout"s);
++        auto display_output = app_node.get_optional<std::string>("display-output"s);
+ 
+         std::vector<proc::cmd_t> prep_cmds;
+         if (!exclude_global_prep.value_or(false)) {
+@@ -762,6 +766,10 @@ namespace proc {
+           ctx.image_path = parse_env_val(this_env, *image_path);
+         }
+ 
++        if (display_output) {
++          ctx.display_output = parse_env_val(this_env, *display_output);
++        }
++
+         ctx.elevated = elevated.value_or(false);
+         ctx.auto_detach = auto_detach.value_or(true);
+         ctx.wait_all = wait_all.value_or(true);
+diff --git a/src/process.h b/src/process.h
+index 75a9de09..018cda5d 100644
+--- a/src/process.h
++++ b/src/process.h
+@@ -81,6 +81,7 @@ namespace proc {
+     bool auto_detach;  ///< Whether the process should detach automatically.
+     bool wait_all;  ///< Whether Sunshine waits for all child processes.
+     std::chrono::seconds exit_timeout;  ///< Exit timeout.
++    std::string display_output;  ///< Display captured for this application (device id or friendly name), empty for the global one.
+   };
+ 
+   /**
+diff --git a/src/video.cpp b/src/video.cpp
+index ce975ce8..b374ecfa 100644
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -1512,7 +1512,7 @@ namespace video {
+    */
+   void refresh_displays(platf::mem_type_e dev_type, std::vector<std::string> &display_names, int &current_display_index) {
+     // It is possible that the output name may be empty even if it wasn't before (device disconnected) or vice-versa
+-    const auto output_name {display_device::map_output_name(config::video.output_name)};
++    const auto output_name {display_device::capture_output_name(config::video.output_name)};
+     std::string current_display_name;
+ 
+     // If we have a current display index, let's start with that
+-- 
+2.54.0.windows.1
+
